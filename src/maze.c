@@ -99,8 +99,16 @@ int maze_is_ghost_door(Game *g, int col, int row) {
  *           -> l'entité peut être à ±(8-5)=3 px du centre de sa voie
  */
 int maze_can_move(Game *g, float px, float py, Direction dir, int is_ghost) {
-    float forward = CELL_SIZE * 0.45f;  /* 7.2 px — ne pas réduire trop      */
-    float side    = CELL_SIZE * 0.32f;  /* 5.1 px — tolérance de 2.9 px      */
+    /*
+     * forward > CELL_SIZE/2 est INDISPENSABLE : cela garantit que le point
+     * testé est dans la cellule SUIVANTE et non dans la cellule courante.
+     * Avec 0.45*16=7.2 < 8, on testait la cellule courante → fantômes
+     * entraient dans les murs. Avec 0.56*16=9 > 8, on teste bien la suivante.
+     *
+     * side < CELL_SIZE/2 : tolérance latérale de 3 px dans les couloirs.
+     */
+    float forward = CELL_SIZE * 0.56f;  /* 9 px  — teste la cellule suivante */
+    float side    = CELL_SIZE * 0.28f;  /* 4.5 px — tolérance latérale       */
     float p0x, p0y, p1x, p1y;
 
     switch (dir) {

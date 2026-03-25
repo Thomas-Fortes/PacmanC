@@ -73,18 +73,6 @@ void pacman_update(Game *g, Uint32 dt) {
         }
     }
 
-    /*
-     * Quand Pac-Man est bloqué dans sa direction courante, on le snape
-     * immédiatement sur le centre de la cellule courante pour que le
-     * prochain essai de virage puisse réussir depuis une position propre.
-     */
-    if (p->dir != DIR_NONE && !maze_can_move(g, p->pos.x, p->pos.y, p->dir, 0)) {
-        Cell c  = pos_to_cell(p->pos.x, p->pos.y);
-        Pos  cp = cell_to_pos(c.x, c.y);
-        p->pos.x = cp.x;
-        p->pos.y = cp.y;
-    }
-
     /* Déplacement */
     if (p->dir != DIR_NONE && maze_can_move(g, p->pos.x, p->pos.y, p->dir, 0)) {
         switch (p->dir) {

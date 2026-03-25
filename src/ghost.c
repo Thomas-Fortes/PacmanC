@@ -232,79 +232,126 @@ static Cell compute_target(Game *g, Ghost *gh) {
     return pac_cell;
 }
 
+/*
+ * Choisit la prochaine direction depuis le centre de cellule (cx, cy).
+ * Appelé dès qu'un fantôme entre dans une nouvelle cellule.
+ */
+static void ghost_choose_dir(Game *g, Ghost *gh, float cx, float cy) {
+    gh->pos.x = cx;
+    gh->pos.y = cy;
+
+    Direction new_dir;
+
+    if (gh->mode == GHOST_FRIGHTENED) {
+        /* Mouvement pseudo-aléatoire : parmi les directions valides hors demi-tour */
+        Direction dirs[4] = { DIR_UP, DIR_LEFT, DIR_DOWN, DIR_RIGHT };
+        Direction opposite = (Direction)((gh->dir + 2) % 4);
+        Direction valid[4]; int nv = 0;
+        for (int i = 0; i < 4; i++) {
+            if (dirs[i] == opposite) continue;
+            if (maze_can_move(g, cx, cy, dirs[i], 1))
+                valid[nv++] = dirs[i];
+        }
+        new_dir = (nv > 0) ? valid[rand() % nv] : opposite;
+    } else {
+        /* Mise à jour de la cible selon le mode */
+        if (gh->mode == GHOST_SCATTER) {
+            gh->target = ghost_scatter_target(gh->id);
+        } else if (gh->mode == GHOST_CHASE) {
+            gh->target = compute_target(g, gh);
+        } else if (gh->mode == GHOST_EATEN) {
+            Cell home = { 13, 11 };
+            gh->target = home;
+        }
+        new_dir = best_direction(g, gh->pos, gh->dir, gh->target, (gh->mode == GHOST_EATEN));
+        if (new_dir == DIR_NONE) new_dir = gh->dir;
+    }
+    gh->dir = new_dir;
+}
+
 static void move_ghost(Game *g, Ghost *gh, Uint32 dt) {
-    float dist = gh->speed * dt;
-    float step = 1.0f;
+    float remaining = gh->speed * dt;
 
-    /* Avance par petits pas pour une meilleure précision */
-    while (dist > 0) {
-        float s = (dist < step) ? dist : step;
-        dist -= s;
-
-        /* Centre de la cellule courante */
+    while (remaining > 0.0f) {
+        /* Centre de la cellule actuelle */
         float cx = ((int)(gh->pos.x / CELL_SIZE)) * CELL_SIZE + CELL_SIZE / 2.0f;
         float cy = ((int)(gh->pos.y / CELL_SIZE)) * CELL_SIZE + CELL_SIZE / 2.0f;
-        float dx = gh->pos.x - cx; if (dx < 0) dx = -dx;
-        float dy = gh->pos.y - cy; if (dy < 0) dy = -dy;
 
         /*
-         * Dès que le fantôme est assez proche du centre d'une cellule,
-         * on snape dessus et on choisit la prochaine direction.
-         * Seuil généreux (3 px) pour ne pas rater le centre même avec
-         * de grands dt ou une vitesse élevée.
+         * Distance jusqu'au centre dans la direction courante.
+         * Si le fantôme n'est pas encore centré, il avance jusqu'au centre
+         * avant de pouvoir choisir une nouvelle direction.
          */
-        int at_center = (dx < 3.0f && dy < 3.0f);
-        if (at_center) {
+        float to_center;
+        switch (gh->dir) {
+            case DIR_RIGHT: to_center = cx - gh->pos.x; break;
+            case DIR_LEFT:  to_center = gh->pos.x - cx; break;
+            case DIR_DOWN:  to_center = cy - gh->pos.y; break;
+            case DIR_UP:    to_center = gh->pos.y - cy; break;
+            default:        to_center = 0.0f;           break;
+        }
+
+        if (to_center > 0.0f && to_center <= remaining) {
+            /*
+             * On peut atteindre le centre dans ce tick.
+             * Avancer exactement jusqu'au centre, choisir la direction,
+             * puis continuer avec le reste du déplacement.
+             */
+            remaining -= to_center;
             gh->pos.x = cx;
             gh->pos.y = cy;
+            ghost_choose_dir(g, gh, cx, cy);
 
-            Direction new_dir;
-            if (gh->mode == GHOST_FRIGHTENED) {
-                Direction dirs[4] = { DIR_UP, DIR_LEFT, DIR_DOWN, DIR_RIGHT };
-                Direction opposite = (gh->dir + 2) % 4;
-                Direction valid[4]; int nv = 0;
-                for (int i = 0; i < 4; i++) {
-                    if (dirs[i] == opposite) continue;
-                    if (maze_can_move(g, gh->pos.x, gh->pos.y, dirs[i], 1))
-                        valid[nv++] = dirs[i];
-                }
-                if (nv > 0)
-                    new_dir = valid[rand() % nv];
-                else
-                    new_dir = opposite;
-            } else {
-                if (gh->mode == GHOST_SCATTER)
-                    gh->target = ghost_scatter_target(gh->id);
-                else if (gh->mode == GHOST_CHASE)
-                    gh->target = compute_target(g, gh);
-                else if (gh->mode == GHOST_EATEN) {
-                    Cell home = { 13, 11 };
-                    gh->target = home;
-                }
-                new_dir = best_direction(g, gh->pos, gh->dir, gh->target, (gh->mode == GHOST_EATEN));
-                if (new_dir == DIR_NONE) new_dir = gh->dir;
+        } else if (to_center <= 0.0f) {
+            /*
+             * Le fantôme est déjà au centre (ou vient d'y être snapé).
+             * Choisir la direction maintenant.
+             */
+            ghost_choose_dir(g, gh, cx, cy);
+
+            /* Avancer dans la nouvelle direction */
+            if (!maze_can_move(g, gh->pos.x, gh->pos.y, gh->dir, 1)) {
+                /* Bloqué partout — sortie de secours : forcer demi-tour */
+                gh->dir = (Direction)((gh->dir + 2) % 4);
+                if (!maze_can_move(g, gh->pos.x, gh->pos.y, gh->dir, 1))
+                    break; /* vraiment coincé, abandonner ce tick */
             }
-            gh->dir = new_dir;
+            float step = remaining;
+            remaining = 0.0f;
+            switch (gh->dir) {
+                case DIR_RIGHT: gh->pos.x += step; break;
+                case DIR_LEFT:  gh->pos.x -= step; break;
+                case DIR_DOWN:  gh->pos.y += step; break;
+                case DIR_UP:    gh->pos.y -= step; break;
+                default: break;
+            }
+        } else {
+            /*
+             * Le centre est plus loin que ce qu'il reste à parcourir.
+             * Avancer tout ce qu'il reste en ligne droite.
+             */
+            if (!maze_can_move(g, gh->pos.x, gh->pos.y, gh->dir, 1)) {
+                /* On vient de heurter un mur : snap au centre de la cellule
+                 * précédente et choisir une nouvelle direction. */
+                gh->pos.x = cx;
+                gh->pos.y = cy;
+                ghost_choose_dir(g, gh, cx, cy);
+                /* Réessayer depuis ici le prochain tick */
+                break;
+            }
+            switch (gh->dir) {
+                case DIR_RIGHT: gh->pos.x += remaining; break;
+                case DIR_LEFT:  gh->pos.x -= remaining; break;
+                case DIR_DOWN:  gh->pos.y += remaining; break;
+                case DIR_UP:    gh->pos.y -= remaining; break;
+                default: break;
+            }
+            remaining = 0.0f;
         }
 
-        /* Calcul de la destination APRÈS le choix de direction */
-        float nx = gh->pos.x, ny = gh->pos.y;
-        switch (gh->dir) {
-            case DIR_RIGHT: nx += s; break;
-            case DIR_LEFT:  nx -= s; break;
-            case DIR_DOWN:  ny += s; break;
-            case DIR_UP:    ny -= s; break;
-            default: break;
-        }
-        if (nx < 0)                      nx += MAZE_COLS * CELL_SIZE;
-        if (nx >= MAZE_COLS * CELL_SIZE) nx -= MAZE_COLS * CELL_SIZE;
-
-        if (maze_can_move(g, gh->pos.x, gh->pos.y, gh->dir, 1)) {
-            gh->pos.x = nx;
-            gh->pos.y = ny;
-            if (gh->pos.x < 0)                      gh->pos.x += MAZE_COLS * CELL_SIZE;
-            if (gh->pos.x >= MAZE_COLS * CELL_SIZE) gh->pos.x -= MAZE_COLS * CELL_SIZE;
-        }
+        /* Tunnel wrap */
+        if (gh->pos.x < 0)                      gh->pos.x += MAZE_COLS * CELL_SIZE;
+        if (gh->pos.x >= MAZE_COLS * CELL_SIZE) gh->pos.x -= MAZE_COLS * CELL_SIZE;
     }
 }
 
