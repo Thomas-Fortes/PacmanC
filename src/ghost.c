@@ -241,31 +241,25 @@ static void move_ghost(Game *g, Ghost *gh, Uint32 dt) {
         float s = (dist < step) ? dist : step;
         dist -= s;
 
-        float nx = gh->pos.x, ny = gh->pos.y;
-        switch (gh->dir) {
-            case DIR_RIGHT: nx += s; break;
-            case DIR_LEFT:  nx -= s; break;
-            case DIR_DOWN:  ny += s; break;
-            case DIR_UP:    ny -= s; break;
-            default: break;
-        }
-        if (nx < 0) nx += MAZE_COLS * CELL_SIZE;
-        if (nx >= MAZE_COLS * CELL_SIZE) nx -= MAZE_COLS * CELL_SIZE;
-
-        /* Au centre d'une cellule, choisir la prochaine direction */
+        /* Centre de la cellule courante */
         float cx = ((int)(gh->pos.x / CELL_SIZE)) * CELL_SIZE + CELL_SIZE / 2.0f;
         float cy = ((int)(gh->pos.y / CELL_SIZE)) * CELL_SIZE + CELL_SIZE / 2.0f;
         float dx = gh->pos.x - cx; if (dx < 0) dx = -dx;
         float dy = gh->pos.y - cy; if (dy < 0) dy = -dy;
 
-        int at_center = (dx < 1.5f && dy < 1.5f);
+        /*
+         * Dès que le fantôme est assez proche du centre d'une cellule,
+         * on snape dessus et on choisit la prochaine direction.
+         * Seuil généreux (3 px) pour ne pas rater le centre même avec
+         * de grands dt ou une vitesse élevée.
+         */
+        int at_center = (dx < 3.0f && dy < 3.0f);
         if (at_center) {
             gh->pos.x = cx;
             gh->pos.y = cy;
 
             Direction new_dir;
             if (gh->mode == GHOST_FRIGHTENED) {
-                /* Mouvement aléatoire */
                 Direction dirs[4] = { DIR_UP, DIR_LEFT, DIR_DOWN, DIR_RIGHT };
                 Direction opposite = (gh->dir + 2) % 4;
                 Direction valid[4]; int nv = 0;
@@ -279,7 +273,6 @@ static void move_ghost(Game *g, Ghost *gh, Uint32 dt) {
                 else
                     new_dir = opposite;
             } else {
-                /* Mode scatter ou chase : BFS vers target */
                 if (gh->mode == GHOST_SCATTER)
                     gh->target = ghost_scatter_target(gh->id);
                 else if (gh->mode == GHOST_CHASE)
@@ -288,17 +281,28 @@ static void move_ghost(Game *g, Ghost *gh, Uint32 dt) {
                     Cell home = { 13, 11 };
                     gh->target = home;
                 }
-
                 new_dir = best_direction(g, gh->pos, gh->dir, gh->target, (gh->mode == GHOST_EATEN));
                 if (new_dir == DIR_NONE) new_dir = gh->dir;
             }
             gh->dir = new_dir;
         }
 
+        /* Calcul de la destination APRÈS le choix de direction */
+        float nx = gh->pos.x, ny = gh->pos.y;
+        switch (gh->dir) {
+            case DIR_RIGHT: nx += s; break;
+            case DIR_LEFT:  nx -= s; break;
+            case DIR_DOWN:  ny += s; break;
+            case DIR_UP:    ny -= s; break;
+            default: break;
+        }
+        if (nx < 0)                      nx += MAZE_COLS * CELL_SIZE;
+        if (nx >= MAZE_COLS * CELL_SIZE) nx -= MAZE_COLS * CELL_SIZE;
+
         if (maze_can_move(g, gh->pos.x, gh->pos.y, gh->dir, 1)) {
             gh->pos.x = nx;
             gh->pos.y = ny;
-            if (gh->pos.x < 0) gh->pos.x += MAZE_COLS * CELL_SIZE;
+            if (gh->pos.x < 0)                      gh->pos.x += MAZE_COLS * CELL_SIZE;
             if (gh->pos.x >= MAZE_COLS * CELL_SIZE) gh->pos.x -= MAZE_COLS * CELL_SIZE;
         }
     }

@@ -21,12 +21,15 @@ void pacman_init(Pacman *p) {
     p->dead_timer = 0;
 }
 
-/* Aligne Pac-Man sur la grille pour un changement de direction net */
+/*
+ * Tente de snapper la coordonnée v sur le centre de la cellule courante.
+ * Tolérance de 4 px pour gérer les grandes vitesses (dt max = 50ms).
+ */
 static void align_to_grid(float *v, float cell_f) {
     float cell_center = ((int)(*v / cell_f)) * cell_f + cell_f / 2.0f;
     float diff = *v - cell_center;
     if (diff < 0) diff = -diff;
-    if (diff < 2.0f) *v = cell_center;
+    if (diff < 4.0f) *v = cell_center;
 }
 
 void pacman_update(Game *g, Uint32 dt) {
@@ -84,6 +87,25 @@ void pacman_update(Game *g, Uint32 dt) {
             p->pos.x += MAZE_COLS * CELL_SIZE;
         if (p->pos.x >= MAZE_COLS * CELL_SIZE)
             p->pos.x -= MAZE_COLS * CELL_SIZE;
+
+        /*
+         * Snap perpendiculaire : quand Pac-Man se déplace horizontalement,
+         * on le recentre doucement en Y (et vice-versa) pour qu'il reste
+         * dans le couloir et puisse tourner proprement.
+         */
+        if (p->dir == DIR_LEFT || p->dir == DIR_RIGHT) {
+            float cy = ((int)(p->pos.y / CELL_SIZE)) * CELL_SIZE + CELL_SIZE / 2.0f;
+            if (p->pos.y < cy) p->pos.y += dist * 0.5f;
+            else if (p->pos.y > cy) p->pos.y -= dist * 0.5f;
+            float diff = p->pos.y - cy; if (diff < 0) diff = -diff;
+            if (diff < 1.0f) p->pos.y = cy;
+        } else {
+            float cx = ((int)(p->pos.x / CELL_SIZE)) * CELL_SIZE + CELL_SIZE / 2.0f;
+            if (p->pos.x < cx) p->pos.x += dist * 0.5f;
+            else if (p->pos.x > cx) p->pos.x -= dist * 0.5f;
+            float diff = p->pos.x - cx; if (diff < 0) diff = -diff;
+            if (diff < 1.0f) p->pos.x = cx;
+        }
     }
 
     /* Manger un point */

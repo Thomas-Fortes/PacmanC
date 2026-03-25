@@ -88,40 +88,46 @@ int maze_is_ghost_door(Game *g, int col, int row) {
 }
 
 /*
- * Vérifie si un personnage centré en (px,py) peut avancer d'un pas
- * dans la direction dir.
- * is_ghost : les fantômes peuvent passer la porte, Pac-Man non.
- *            En mode EATEN les fantômes traversent aussi la porte.
- * Retourne 1 si le mouvement est libre.
+ * Vérifie si un personnage centré en (px,py) peut avancer dans la direction dir.
+ *
+ * On ne teste que les 2 coins AVANT dans la direction de mouvement (et non les
+ * 4 coins) afin d'éviter qu'un mur perpendiculaire (derrière ou sur le côté)
+ * bloque faussement le déplacement — c'est la cause principale du bug "coincé".
+ *
+ * forward : demi-longueur dans la direction de mouvement  (6 px)
+ * side    : demi-largeur perpendiculaire                  (5 px)
+ *           -> l'entité peut être à ±(8-5)=3 px du centre de sa voie
  */
 int maze_can_move(Game *g, float px, float py, Direction dir, int is_ghost) {
-    float nx = px, ny = py;
-    float margin = CELL_SIZE * 0.45f; /* demi-largeur de collision           */
+    float forward = CELL_SIZE * 0.45f;  /* 7.2 px — ne pas réduire trop      */
+    float side    = CELL_SIZE * 0.32f;  /* 5.1 px — tolérance de 2.9 px      */
+    float p0x, p0y, p1x, p1y;
 
     switch (dir) {
-        case DIR_RIGHT: nx += 1; break;
-        case DIR_LEFT:  nx -= 1; break;
-        case DIR_DOWN:  ny += 1; break;
-        case DIR_UP:    ny -= 1; break;
+        case DIR_RIGHT:
+            p0x = px + forward; p0y = py - side;
+            p1x = px + forward; p1y = py + side;
+            break;
+        case DIR_LEFT:
+            p0x = px - forward; p0y = py - side;
+            p1x = px - forward; p1y = py + side;
+            break;
+        case DIR_DOWN:
+            p0x = px - side; p0y = py + forward;
+            p1x = px + side; p1y = py + forward;
+            break;
+        case DIR_UP:
+            p0x = px - side; p0y = py - forward;
+            p1x = px + side; p1y = py - forward;
+            break;
         default: return 1;
     }
 
-    /* Tunnels wrap-around */
-    if (nx < 0)                  nx += MAZE_COLS * CELL_SIZE;
-    if (nx >= MAZE_COLS * CELL_SIZE) nx -= MAZE_COLS * CELL_SIZE;
-
-    /* Vérification des 4 coins du sprite */
-    float points[4][2] = {
-        { nx - margin + 1, ny - margin + 1 },
-        { nx + margin - 1, ny - margin + 1 },
-        { nx - margin + 1, ny + margin - 1 },
-        { nx + margin - 1, ny + margin - 1 },
-    };
-
-    for (int i = 0; i < 4; i++) {
-        float fx = points[i][0];
-        float fy = points[i][1];
-        if (fx < 0) fx += MAZE_COLS * CELL_SIZE;
+    float pts[2][2] = { {p0x, p0y}, {p1x, p1y} };
+    for (int i = 0; i < 2; i++) {
+        float fx = pts[i][0];
+        float fy = pts[i][1];
+        if (fx < 0)                      fx += MAZE_COLS * CELL_SIZE;
         if (fx >= MAZE_COLS * CELL_SIZE) fx -= MAZE_COLS * CELL_SIZE;
         int col = (int)(fx / CELL_SIZE);
         int row = (int)(fy / CELL_SIZE);
