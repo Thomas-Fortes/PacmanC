@@ -1,0 +1,4 @@
+pacman
+src/*.o
+*.o
+*.dSYM
