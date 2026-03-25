@@ -266,88 +266,68 @@ static void ghost_choose_dir(Game *g, Ghost *gh, float cx, float cy, int can_use
     gh->dir = new_dir;
 }
 
+/*
+ * Calcule la distance jusqu'au PROCHAIN centre de cellule dans la direction
+ * de déplacement.
+ *
+ * Règle simple :
+ *  - Si le centre de la cellule courante est encore DEVANT nous (to_cur > 0)
+ *    → on doit l'atteindre d'abord (décision de direction s'y prend).
+ *  - Sinon (au centre ou dépassé) → on vise le centre de la cellule SUIVANTE.
+ *
+ * Retourne toujours une valeur > 0.
+ */
+static float ghost_to_next_center(Direction dir, float px, float py,
+                                   float cx, float cy) {
+    float to_cur, to_next;
+    switch (dir) {
+        case DIR_RIGHT:
+            to_cur  = cx - px;                          /* positif si centre devant */
+            to_next = (cx + CELL_SIZE) - px;
+            break;
+        case DIR_LEFT:
+            to_cur  = px - cx;
+            to_next = px - (cx - CELL_SIZE);
+            break;
+        case DIR_DOWN:
+            to_cur  = cy - py;
+            to_next = (cy + CELL_SIZE) - py;
+            break;
+        case DIR_UP:
+            to_cur  = py - cy;
+            to_next = py - (cy - CELL_SIZE);
+            break;
+        default:
+            return (float)CELL_SIZE;
+    }
+    float dist = (to_cur > 0.001f) ? to_cur : to_next;
+    return (dist > 0.001f) ? dist : (float)CELL_SIZE;
+}
+
 static void move_ghost(Game *g, Ghost *gh, Uint32 dt) {
     float remaining = gh->speed * dt;
     int can_door = (gh->mode == GHOST_EATEN);
 
     while (remaining > 0.001f) {
-        /* Centre de la cellule courante */
         int col = (int)(gh->pos.x / CELL_SIZE);
         int row = (int)(gh->pos.y / CELL_SIZE);
         float cx = col * CELL_SIZE + CELL_SIZE / 2.0f;
         float cy = row * CELL_SIZE + CELL_SIZE / 2.0f;
 
-        /*
-         * Distance signée vers le centre DANS la direction de déplacement.
-         * Positive  → centre encore devant nous.
-         * Nulle     → exactement au centre.
-         * Négative  → centre déjà dépassé (fantôme a avancé au-delà).
-         *
-         * On ne snape JAMAIS en arrière (to_center < 0) : on calcule
-         * directement la distance jusqu'au prochain centre de cellule.
-         */
-        float to_center;
-        switch (gh->dir) {
-            case DIR_RIGHT: to_center = cx - gh->pos.x; break;
-            case DIR_LEFT:  to_center = gh->pos.x - cx; break;
-            case DIR_DOWN:  to_center = cy - gh->pos.y; break;
-            case DIR_UP:    to_center = gh->pos.y - cy; break;
-            default:        to_center = 0.0f; remaining = 0.0f; continue;
-        }
-
-        float step;
-
-        if (to_center > 0.001f) {
-            /*
-             * Centre encore devant nous.
-             * On avance jusqu'au centre (ou le reste de distance si insuffisant).
-             */
-            if (!maze_can_move(g, gh->pos.x, gh->pos.y, gh->dir, can_door)) {
-                /* Mur devant avant le centre — snap au centre courant et rechoisir */
-                gh->pos.x = cx;
-                gh->pos.y = cy;
-                ghost_choose_dir(g, gh, cx, cy, can_door);
-                /* On repart depuis le centre au prochain tour de boucle */
-                continue;
-            }
-            step = (remaining < to_center) ? remaining : to_center;
-            remaining -= step;
-        } else {
-            /*
-             * Au centre (to_center ≈ 0) ou légèrement dépassé (to_center < 0).
-             * On snape sur le centre, on choisit la direction, puis on calcule
-             * la distance jusqu'au PROCHAIN centre (une cellule en avant).
-             */
+        /* Bloqué dans la direction courante → snap + choisir direction */
+        if (!maze_can_move(g, gh->pos.x, gh->pos.y, gh->dir, can_door)) {
             gh->pos.x = cx;
             gh->pos.y = cy;
             ghost_choose_dir(g, gh, cx, cy, can_door);
-            can_door = (gh->mode == GHOST_EATEN); /* recalcul après changement potentiel */
-
+            can_door = (gh->mode == GHOST_EATEN);
             if (!maze_can_move(g, gh->pos.x, gh->pos.y, gh->dir, can_door))
-                break; /* bloqué partout — on abandonne ce tick */
-
-            /* Distance jusqu'au prochain centre (une cellule dans la nouvelle direction) */
-            float next_cx, next_cy;
-            switch (gh->dir) {
-                case DIR_RIGHT: next_cx = cx + CELL_SIZE; next_cy = cy; break;
-                case DIR_LEFT:  next_cx = cx - CELL_SIZE; next_cy = cy; break;
-                case DIR_DOWN:  next_cx = cx; next_cy = cy + CELL_SIZE; break;
-                case DIR_UP:    next_cx = cx; next_cy = cy - CELL_SIZE; break;
-                default:        next_cx = cx; next_cy = cy; break;
-            }
-            float to_next;
-            switch (gh->dir) {
-                case DIR_RIGHT: to_next = next_cx - gh->pos.x; break;
-                case DIR_LEFT:  to_next = gh->pos.x - next_cx; break;
-                case DIR_DOWN:  to_next = next_cy - gh->pos.y; break;
-                case DIR_UP:    to_next = gh->pos.y - next_cy; break;
-                default:        to_next = CELL_SIZE; break;
-            }
-            if (to_next <= 0) to_next = (float)CELL_SIZE;
-
-            step = (remaining < to_next) ? remaining : to_next;
-            remaining -= step;
+                break;
+            continue; /* redémarre la boucle avec la nouvelle direction */
         }
+
+        float to_next = ghost_to_next_center(gh->dir, gh->pos.x, gh->pos.y, cx, cy);
+        float step    = (remaining < to_next) ? remaining : to_next;
+        remaining -= step;
 
         /* Déplacement */
         switch (gh->dir) {
@@ -361,6 +341,20 @@ static void move_ghost(Game *g, Ghost *gh, Uint32 dt) {
         /* Tunnel wrap */
         if (gh->pos.x < 0)                      gh->pos.x += MAZE_COLS * CELL_SIZE;
         if (gh->pos.x >= MAZE_COLS * CELL_SIZE) gh->pos.x -= MAZE_COLS * CELL_SIZE;
+
+        /*
+         * A-t-on atteint un centre de cellule ce tick ?
+         * Si step ≈ to_next, on vient d'arriver sur le prochain centre.
+         * On snape précisément et on choisit la direction pour la suite.
+         */
+        if (step >= to_next - 0.001f) {
+            int ncol = (int)(gh->pos.x / CELL_SIZE);
+            int nrow = (int)(gh->pos.y / CELL_SIZE);
+            float ncx = ncol * CELL_SIZE + CELL_SIZE / 2.0f;
+            float ncy = nrow * CELL_SIZE + CELL_SIZE / 2.0f;
+            ghost_choose_dir(g, gh, ncx, ncy, can_door);
+            can_door = (gh->mode == GHOST_EATEN);
+        }
     }
 }
 
