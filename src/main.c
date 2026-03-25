@@ -13,21 +13,15 @@ static void handle_input(Game *g, SDL_Event *e, int *quit) {
 
     SDL_Keycode k = e->key.keysym.sym;
 
-    /* Quitter */
     if (k == SDLK_ESCAPE || k == SDLK_q) {
         *quit = 1;
         return;
     }
 
-    /* Game Over → Restart */
-    if (g->state == GS_GAME_OVER && (k == SDLK_RETURN || k == SDLK_SPACE)) {
-        game_init(g);
-        return;
-    }
-
-    /* Attract → Start */
-    if (g->state == GS_ATTRACT && (k == SDLK_RETURN || k == SDLK_SPACE)) {
-        game_init(g);
+    /* Attract / Game Over → démarrer une partie */
+    if ((g->state == GS_ATTRACT || g->state == GS_GAME_OVER)
+        && (k == SDLK_RETURN || k == SDLK_SPACE)) {
+        game_start(g);
         return;
     }
 
@@ -46,26 +40,25 @@ static void render(SDL_Renderer *ren, Game *g) {
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
 
-    draw_maze(ren, g);
-
-    /* Fruit */
-    draw_fruit(ren, &g->fruit);
-
-    /* Fantômes (sous Pac-Man sauf yeux) */
-    int fright_flash = g->energizer_active &&
-                       (g->energizer_timer > FRIGHTENED_DURATION - 2000);
-    for (int i = 0; i < 4; i++) {
-        draw_ghost(ren, &g->ghosts[i], fright_flash);
+    if (g->state == GS_ATTRACT) {
+        draw_attract(ren, g);
+        SDL_RenderPresent(ren);
+        return;
     }
 
-    /* Pac-Man */
+    draw_maze(ren, g);
+    draw_fruit(ren, &g->fruit);
+
+    int fright_flash = g->energizer_active &&
+                       (g->energizer_timer > FRIGHTENED_DURATION - 2000);
+    for (int i = 0; i < 4; i++)
+        draw_ghost(ren, &g->ghosts[i], fright_flash);
+
     if (g->state != GS_DYING || g->pac.dead)
         draw_pacman(ren, &g->pac);
 
-    /* HUD */
     draw_hud(ren, g);
 
-    /* Overlays */
     if (g->state == GS_READY)
         draw_ready(ren);
     if (g->state == GS_GAME_OVER)
@@ -82,11 +75,20 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    /*
+     * Fenêtre redimensionnable à 1.5× la résolution logique.
+     * SDL_RenderSetLogicalSize garantit que la résolution interne reste
+     * SCREEN_W × SCREEN_H quelle que soit la taille de la fenêtre,
+     * avec un letterboxing automatique.
+     */
+    int win_w = (SCREEN_W * 3) / 2;   /* 672 */
+    int win_h = (SCREEN_H * 3) / 2;   /* 816 */
+
     SDL_Window *win = SDL_CreateWindow(
         WINDOW_TITLE,
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-        SCREEN_W * 2, SCREEN_H * 2,
-        SDL_WINDOW_SHOWN
+        win_w, win_h,
+        SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE
     );
     if (!win) {
         fprintf(stderr, "SDL_CreateWindow error: %s\n", SDL_GetError());
@@ -96,9 +98,8 @@ int main(int argc, char *argv[]) {
 
     SDL_Renderer *ren = SDL_CreateRenderer(win, -1,
         SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    if (!ren) {
+    if (!ren)
         ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
-    }
     if (!ren) {
         fprintf(stderr, "SDL_CreateRenderer error: %s\n", SDL_GetError());
         SDL_DestroyWindow(win);
@@ -106,15 +107,14 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    /* Scale ×2 pour mieux voir */
-    SDL_RenderSetScale(ren, 2.0f, 2.0f);
+    /* Résolution logique fixe — le jeu se scale proprement à toute taille */
+    SDL_RenderSetLogicalSize(ren, SCREEN_W, SCREEN_H);
 
     sprites_init(ren);
+    srand((unsigned)time(NULL));
 
     Game g;
     game_init(&g);
-
-    srand((unsigned)time(NULL));
 
     int quit = 0;
     Uint32 last_time = SDL_GetTicks();
@@ -127,14 +127,13 @@ int main(int argc, char *argv[]) {
         Uint32 now = SDL_GetTicks();
         Uint32 dt  = now - last_time;
         last_time  = now;
-        if (dt > 50) dt = 50; /* cap à 50ms pour éviter les sauts             */
+        if (dt > 50) dt = 50;
 
         if (!quit)
             game_update(&g, dt);
 
         render(ren, &g);
 
-        /* Frame cap si VSync non disponible */
         Uint32 elapsed = SDL_GetTicks() - now;
         if (elapsed < FRAME_MS)
             SDL_Delay(FRAME_MS - elapsed);

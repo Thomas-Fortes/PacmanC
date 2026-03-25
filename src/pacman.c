@@ -23,13 +23,13 @@ void pacman_init(Pacman *p) {
 
 /*
  * Tente de snapper la coordonnée v sur le centre de la cellule courante.
- * Tolérance de 4 px pour gérer les grandes vitesses (dt max = 50ms).
+ * Tolérance généreuse (6 px) pour rendre les virages plus réactifs.
  */
 static void align_to_grid(float *v, float cell_f) {
     float cell_center = ((int)(*v / cell_f)) * cell_f + cell_f / 2.0f;
     float diff = *v - cell_center;
     if (diff < 0) diff = -diff;
-    if (diff < 4.0f) *v = cell_center;
+    if (diff < 6.0f) *v = cell_center;
 }
 
 void pacman_update(Game *g, Uint32 dt) {
@@ -71,6 +71,18 @@ void pacman_update(Game *g, Uint32 dt) {
             p->pos.y = ty;
             p->dir = p->next_dir;
         }
+    }
+
+    /*
+     * Quand Pac-Man est bloqué dans sa direction courante, on le snape
+     * immédiatement sur le centre de la cellule courante pour que le
+     * prochain essai de virage puisse réussir depuis une position propre.
+     */
+    if (p->dir != DIR_NONE && !maze_can_move(g, p->pos.x, p->pos.y, p->dir, 0)) {
+        Cell c  = pos_to_cell(p->pos.x, p->pos.y);
+        Pos  cp = cell_to_pos(c.x, c.y);
+        p->pos.x = cp.x;
+        p->pos.y = cp.y;
     }
 
     /* Déplacement */

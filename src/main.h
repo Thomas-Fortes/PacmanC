@@ -60,13 +60,15 @@ typedef enum {
 
 /* ---- Etat du jeu ---- */
 typedef enum {
-    GS_ATTRACT,
+    GS_ATTRACT,          /* écran titre                                       */
     GS_READY,
     GS_PLAYING,
     GS_DYING,
     GS_LEVEL_COMPLETE,
     GS_GAME_OVER,
 } GameState;
+
+#define SCORE_HISTORY_SIZE 5
 
 /* ---- Etat fantôme ---- */
 typedef enum {
@@ -143,6 +145,7 @@ typedef struct {
     Fruit     fruit;
     int       score;
     int       high_score;
+    int       score_history[SCORE_HISTORY_SIZE];
     int       level;
     int       dots_eaten;
     int       total_dots;
@@ -158,6 +161,10 @@ typedef struct {
     Uint32    scatter_chase_timer;
     int       ready_shown;
     Uint32    ready_timer;
+    /* animation écran titre */
+    float     attract_x;
+    int       attract_dir;
+    Uint32    attract_timer;
 } Game;
 
 /* ---- Prototypes ---- */
@@ -170,10 +177,12 @@ void draw_ghost(SDL_Renderer *ren, Ghost *gh, int frightened_flash);
 void draw_fruit(SDL_Renderer *ren, Fruit *f);
 void draw_hud(SDL_Renderer *ren, Game *g);
 void draw_text(SDL_Renderer *ren, const char *txt, int x, int y, SDL_Color col);
+void draw_text_s(SDL_Renderer *ren, const char *txt, int x, int y, SDL_Color col, int scale);
 void draw_score_popup(SDL_Renderer *ren, int score, int x, int y);
 void draw_lives(SDL_Renderer *ren, int lives, int x, int y);
 void draw_ready(SDL_Renderer *ren);
 void draw_game_over(SDL_Renderer *ren);
+void draw_attract(SDL_Renderer *ren, Game *g);
 
 /* maze.c */
 void maze_init(Game *g);
@@ -199,6 +208,7 @@ Cell ghost_scatter_target(GhostId id);
 
 /* game.c */
 void game_init(Game *g);
+void game_start(Game *g);
 void game_update(Game *g, Uint32 dt);
 void game_new_level(Game *g);
 void game_reset_positions(Game *g);

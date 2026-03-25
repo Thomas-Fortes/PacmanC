@@ -471,24 +471,30 @@ static const unsigned char FONT5x7[96][5] = {
     {0x00,0x00,0x00,0x00,0x00}, /* DEL */
 };
 
-void draw_text(SDL_Renderer *ren, const char *txt, int x, int y, SDL_Color col) {
+/* draw_text_s : police bitmap avec facteur d'échelle (scale=1 → 5×7 px) */
+void draw_text_s(SDL_Renderer *ren, const char *txt, int x, int y, SDL_Color col, int scale) {
     set_color(ren, col);
     int ox = x;
     while (*txt) {
         unsigned char ch = (unsigned char)*txt;
         if (ch >= 32 && ch < 128) {
             const unsigned char *glyph = FONT5x7[ch - 32];
-            for (int col_i = 0; col_i < 5; col_i++) {
-                for (int row_i = 0; row_i < 7; row_i++) {
-                    if (glyph[col_i] & (1 << row_i)) {
-                        SDL_RenderDrawPoint(ren, ox + col_i, y + row_i);
+            for (int ci = 0; ci < 5; ci++) {
+                for (int ri = 0; ri < 7; ri++) {
+                    if (glyph[ci] & (1 << ri)) {
+                        SDL_Rect px = { ox + ci * scale, y + ri * scale, scale, scale };
+                        SDL_RenderFillRect(ren, &px);
                     }
                 }
             }
         }
-        ox += 6;
+        ox += (5 + 1) * scale;
         txt++;
     }
+}
+
+void draw_text(SDL_Renderer *ren, const char *txt, int x, int y, SDL_Color col) {
+    draw_text_s(ren, txt, x, y, col, 2);
 }
 
 void draw_score_popup(SDL_Renderer *ren, int score, int x, int y) {
@@ -498,15 +504,150 @@ void draw_score_popup(SDL_Renderer *ren, int score, int x, int y) {
 }
 
 void draw_ready(SDL_Renderer *ren) {
-    SDL_Color yellow = { 255, 255,   0, 255 };
-    draw_text(ren, "READY!", SCREEN_W/2 - 18, 23 * CELL_SIZE + 4, yellow);
+    SDL_Color yellow = { 255, 255, 0, 255 };
+    int tw = 6 * 6 * 2;  /* "READY!" = 6 chars × 6px × scale 2 */
+    draw_text(ren, "READY!", SCREEN_W/2 - tw/2, 23 * CELL_SIZE + 4, yellow);
 }
 
 void draw_game_over(SDL_Renderer *ren) {
-    SDL_Color red = { 255, 0, 0, 255 };
-    draw_text(ren, "GAME  OVER", SCREEN_W/2 - 30, 17 * CELL_SIZE, red);
+    SDL_Color red   = { 255,   0,   0, 255 };
     SDL_Color white = { 255, 255, 255, 255 };
-    draw_text(ren, "PRESS ENTER", SCREEN_W/2 - 33, 19 * CELL_SIZE, white);
+    SDL_Color grey  = { 160, 160, 160, 255 };
+    int tw9  = 9  * 6 * 2;
+    int tw10 = 10 * 6 * 2;
+    int tw11 = 11 * 6 * 2;
+    draw_text(ren, "GAME OVER",    SCREEN_W/2 - tw9/2,  17 * CELL_SIZE,      red);
+    draw_text(ren, "PRESS ENTER",  SCREEN_W/2 - tw11/2, 17 * CELL_SIZE + 18, white);
+    draw_text(ren, "TO PLAY AGAIN",SCREEN_W/2 - tw10/2, 17 * CELL_SIZE + 36, grey);
+}
+
+/* ---- Ecran d'accueil ---- */
+void draw_attract(SDL_Renderer *ren, Game *g) {
+    SDL_Color yellow  = { 255, 255,   0, 255 };
+    SDL_Color white   = { 255, 255, 255, 255 };
+    SDL_Color cyan    = {   0, 255, 255, 255 };
+    SDL_Color red_c   = { 255,   0,   0, 255 };
+    SDL_Color pink_c  = { 255, 184, 255, 255 };
+    SDL_Color orange_c= { 255, 184,  82, 255 };
+    SDL_Color grey    = { 160, 160, 160, 255 };
+
+    /* ---- Ligne 1 : "1 UP" / "HIGH SCORE" ---- */
+    draw_text_s(ren, "1 UP",       8,  2, white, 2);
+    draw_text_s(ren, "HIGH SCORE", SCREEN_W/2 - 10*6, 2, white, 2);
+
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%d", 0);
+    draw_text_s(ren, buf, 20, 16, white, 2);
+    snprintf(buf, sizeof(buf), "%d", g->high_score > 0 ? g->high_score : 0);
+    draw_text_s(ren, buf, SCREEN_W/2, 16, white, 2);
+
+    /* ---- Titre "PAC-MAN" (scale 4) ---- */
+    {
+        int tw = 7 * 6 * 4;
+        draw_text_s(ren, "PAC-MAN", SCREEN_W/2 - tw/2, 50, yellow, 4);
+    }
+
+    /* ---- Scores précédents ---- */
+    int has_scores = 0;
+    for (int i = 0; i < SCORE_HISTORY_SIZE; i++)
+        if (g->score_history[i] > 0) { has_scores = 1; break; }
+
+    if (has_scores) {
+        int ty = 110;
+        draw_text_s(ren, "- SCORES -", SCREEN_W/2 - 10*6, ty, cyan, 2);
+        ty += 18;
+        for (int i = 0; i < SCORE_HISTORY_SIZE; i++) {
+            if (g->score_history[i] <= 0) break;
+            char medal[3] = { (char)('1' + i), '.', 0 };
+            snprintf(buf, sizeof(buf), "%d", g->score_history[i]);
+            SDL_Color mc = (i == 0) ? yellow : white;
+            draw_text_s(ren, medal, SCREEN_W/2 - 60, ty, mc, 2);
+            draw_text_s(ren, buf,   SCREEN_W/2 - 36, ty, mc, 2);
+            ty += 16;
+        }
+    } else {
+        /* Pas encore de score : afficher le tableau des personnages */
+        int ty = 110;
+        draw_text_s(ren, "CHARACTER / NICKNAME", SCREEN_W/2 - 20*6, ty, white, 2);
+        ty += 22;
+
+        /* Blinky */
+        Ghost gh; gh.id = BLINKY; gh.mode = GHOST_SCATTER;
+        gh.pos.x = (float)(SCREEN_W/2 - 60); gh.pos.y = (float)(ty + 6);
+        gh.dir = DIR_RIGHT; gh.anim_frame = 0; gh.score_shown = 0; gh.score_timer = 0;
+        draw_ghost(ren, &gh, 0);
+        draw_text_s(ren, "-SHADOW-  BLINKY", SCREEN_W/2 - 36, ty, red_c, 2);
+        ty += 22;
+
+        /* Pinky */
+        gh.id = PINKY;
+        gh.pos.x = (float)(SCREEN_W/2 - 60); gh.pos.y = (float)(ty + 6);
+        draw_ghost(ren, &gh, 0);
+        draw_text_s(ren, "-SPEEDY-  PINKY",  SCREEN_W/2 - 36, ty, pink_c, 2);
+        ty += 22;
+
+        /* Inky */
+        gh.id = INKY;
+        gh.pos.x = (float)(SCREEN_W/2 - 60); gh.pos.y = (float)(ty + 6);
+        draw_ghost(ren, &gh, 0);
+        draw_text_s(ren, "-BASHFUL- INKY",   SCREEN_W/2 - 36, ty, cyan, 2);
+        ty += 22;
+
+        /* Clyde */
+        gh.id = CLYDE;
+        gh.pos.x = (float)(SCREEN_W/2 - 60); gh.pos.y = (float)(ty + 6);
+        draw_ghost(ren, &gh, 0);
+        draw_text_s(ren, "-POKEY-   CLYDE",  SCREEN_W/2 - 36, ty, orange_c, 2);
+        ty += 22;
+
+        /* Points */
+        ty += 6;
+        fill_rect(ren, SCREEN_W/2 - 60, ty + 4, 4, 4, pink_c);
+        draw_text_s(ren, "10  PTS", SCREEN_W/2 - 48, ty, white, 2);
+        ty += 16;
+        fill_rect(ren, SCREEN_W/2 - 62, ty + 2, 8, 8, pink_c);
+        draw_text_s(ren, "50  PTS", SCREEN_W/2 - 48, ty, white, 2);
+    }
+
+    /* ---- Animation Pac-Man + fantômes traversant le bas ---- */
+    {
+        int ay = SCREEN_H - 80;
+        float ax = g->attract_x;
+
+        /* Fantômes derrière Pac-Man (décalés) */
+        Ghost gh2;
+        gh2.mode = GHOST_SCATTER; gh2.dir = DIR_LEFT;
+        gh2.anim_frame = ((int)(ax / 8)) % 2;
+        gh2.score_shown = 0; gh2.score_timer = 0;
+        int ghost_ids[4] = { BLINKY, PINKY, INKY, CLYDE };
+        for (int i = 0; i < 4; i++) {
+            gh2.id = (GhostId)ghost_ids[i];
+            gh2.pos.x = ax + 20 + i * 22;
+            gh2.pos.y = (float)ay;
+            draw_ghost(ren, &gh2, 0);
+        }
+
+        /* Pac-Man devant */
+        Pacman pac2;
+        pac2.pos.x = ax; pac2.pos.y = (float)ay;
+        pac2.dir = DIR_LEFT;
+        pac2.anim_frame = ((int)(ax / 6)) % 4;
+        pac2.dead = 0; pac2.dead_frame = 0;
+        draw_pacman(ren, &pac2);
+    }
+
+    /* ---- "PRESS ENTER TO PLAY" clignotant ---- */
+    {
+        Uint32 t = SDL_GetTicks();
+        if ((t / 500) % 2 == 0) {
+            int tw = 16 * 6 * 2;
+            draw_text_s(ren, "PRESS ENTER TO PLAY",
+                        SCREEN_W/2 - tw/2, SCREEN_H - 50, yellow, 2);
+        }
+    }
+
+    /* Copyright */
+    draw_text_s(ren, "(C) 1980 NAMCO LTD.", SCREEN_W/2 - 19*6, SCREEN_H - 30, grey, 2);
 }
 
 void sprites_init(SDL_Renderer *ren) { (void)ren; }
